@@ -49,7 +49,8 @@ function App(){
  const active=converting||settingUp||job.busy||inspecting||installingOfficial||changingIcon||calibration.busy||presetSwitching;
  const adjustmentsDisabled=settingUp||job.busy||inspecting||installingOfficial||changingIcon||calibration.busy||presetSwitching||!['stopped','running'].includes(state);
  const iconIds=[...new Set([config.beatrice_model_icon,...(library?modelHistory:[]).map(item=>item.icon)].filter(Boolean))].sort().join(',');
- useEffect(()=>{setSelectedModelId('');},[config.beatrice_model,config.beatrice_voice]);
+ const [formantSupported,setFormantSupported]=useState(true);
+ useEffect(()=>{setSelectedModelId('');setFormantSupported(true);},[config.beatrice_model,config.beatrice_voice]);
  useEffect(()=>{
   let cancelled=false;
   if(!iconIds){setIconImages({});return;}
@@ -83,7 +84,7 @@ function App(){
    if(event.type==='state'){
     if(event.config)setConfig(event.config);
     setState(event.state);
-    if(event.state==='running'){setSystemStatus(null);setActualDevice(event.device);setMetrics((p:any)=>({...p,budget_ms:event.budget_ms,schedule_ms:event.schedule_ms}));setMessage('');}
+    if(event.state==='running'){setFormantSupported(event.supports_formant!==false);setSystemStatus(null);setActualDevice(event.device);setMetrics((p:any)=>({...p,budget_ms:event.budget_ms,schedule_ms:event.schedule_ms}));setMessage('');}
     else{if(event.state==='stopped')setActualDevice('');setMessage(event.state==='loading'?'変換エンジンを準備しています…':'');}
    }
    if(event.type==='loading')setMessage(event.message);
@@ -252,7 +253,7 @@ function App(){
     <section className="card"><div className="section-title"><h3>声の調整</h3></div>
      <div className="voice-sliders">
       <Slider label="音の高さ（ピッチ）" help="声の音程を半音単位で変えます。プラスで高く、マイナスで低くなります。変換中も調整できます。" value={config.beatrice_pitch} min={-24} max={24} unit="半音" disabled={adjustmentsDisabled} onChange={v=>update('beatrice_pitch',v)}/>
-      <Slider label="声の響き（フォルマント）" help="音程とは別に、声の響きや太さを調整します。まず0から少しずつ試してください。変換中も調整できます。" value={config.beatrice_formant} min={-2} max={2} step={.5} unit="半音" disabled={adjustmentsDisabled} onChange={v=>update('beatrice_formant',v)}/>
+      <Slider label="声の響き（フォルマント）" help={formantSupported?'音程とは別に、声の響きや太さを調整します。まず0から少しずつ試してください。変換中も調整できます。':'この声のモデルでは、声の響きは変えられません。'} value={config.beatrice_formant} min={-2} max={2} step={.5} unit="半音" disabled={adjustmentsDisabled||!formantSupported} onChange={v=>update('beatrice_formant',v)}/>
       <Slider label="入力ゲイン" help="変換する前のマイク音量を調整します。小さすぎる声は上げ、音割れする場合は下げます。変換中も調整できます。" value={config.input_gain} min={-12} max={18} unit="dB" disabled={adjustmentsDisabled} onChange={v=>update('input_gain',v)}/>
       <Slider label="出力ゲイン" help="変換した声の音量を調整します。出力の音割れが出る場合は下げてください。変換中も調整できます。" value={config.gain} min={-24} max={18} unit="dB" disabled={adjustmentsDisabled} onChange={v=>update('gain',v)}/>
      </div>

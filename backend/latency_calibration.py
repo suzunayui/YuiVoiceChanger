@@ -137,9 +137,9 @@ def calibrate(config, notify, cancel):
                 com = ole32
         check_cancel(cancel)
         import sounddevice as sd
-        from backend.direct_gpu import BeatricePipeline
+        from backend.small_model import pipeline_class
         notify(dict(phase='preparing', message='声のモデルを準備しています。案内が出たらしゃべってください。', progress=0.))
-        pipeline = BeatricePipeline({**config, 'singing_enabled': True})
+        pipeline = pipeline_class(config)({**config, 'singing_enabled': True})
         check_cancel(cancel)
         pipeline.warmup(cancel)
         check_cancel(cancel)

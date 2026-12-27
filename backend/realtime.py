@@ -260,6 +260,7 @@ class Realtime:
         self.stop_passive_reference()
 
     def run(self, config):
+        switch_interval = sys.getswitchinterval()
         stream = None
         pipeline = None
         com = None
@@ -273,12 +274,18 @@ class Realtime:
                 ole32.CoInitializeEx(None, 0)
                 com = ole32
             import sounddevice as sd
-            from backend.direct_gpu import BeatricePipeline
+            from backend.small_model import pipeline_class, prioritise_audio_thread
+            Pipeline = pipeline_class(config)
+            # A model with 10 ms blocks has little time to spare for waiting its turn.
+            streaming = getattr(Pipeline, 'streaming', False)
+            if streaming:
+                prioritise_audio_thread()
+                sys.setswitchinterval(.0005)
             key = model_cache_key(config)
             cached = self.cached_model if key is not None and self.cached_model and self.cached_model[0] == key else None
             if not cached:
                 self.cached_model = None
-            pipeline = BeatricePipeline(config, lambda msg: self.notify({'type': 'loading', 'message': msg}), **({'model': cached[1]} if cached else {}))
+            pipeline = Pipeline(config, lambda msg: self.notify({'type': 'loading', 'message': msg}), **({'model': cached[1]} if cached else {}))
             if self.stop_event.is_set():
                 return
             if cached:
@@ -294,7 +301,7 @@ class Realtime:
             budget_ms=round(pipeline.config['block']*1000)
             schedule_ms=budget_ms*2
             delay = schedule_ms*48
-            incoming = queue.Queue(maxsize=4)
+            incoming = queue.Queue(maxsize=max(4, 320//budget_ms))
             scheduled = ScheduledAudio(capacity=192000)
             effects_processor = VocalEffects()
             counters = {'dropped': 0, 'device_errors': 0, 'skipped_blocks': 0}
@@ -382,6 +389,7 @@ class Realtime:
                 'schedule_ms': schedule_ms, 'budget_ms':budget_ms, 'io_latency_ms': io_latency_ms,
                 'singing_enabled':config.get('singing_enabled',False),
                 'model_reused':bool(cached),
+                'supports_formant':getattr(pipeline, 'supports_formant', True),
                 'mix_enabled':bool(mixer),
                 **({'manual_timing':manual_timing} if manual_timing else {}),
                 'input': input_id, 'output': output_id})
@@ -417,8 +425,10 @@ class Realtime:
                         raise RuntimeError('音声デバイスが停止しました。接続を確認してください。')
                     continue
                 queue_depth = incoming.qsize()
-                seq, audio, skipped = catch_up_backlog(incoming, seq, audio, block, delay, lambda: scheduled.cursor, convert_estimate)
-                counters['skipped_blocks'] += skipped
+                if not streaming:
+                    # A streaming model is fast enough to catch up, and a skipped block would break its state.
+                    seq, audio, skipped = catch_up_backlog(incoming, seq, audio, block, delay, lambda: scheduled.cursor, convert_estimate)
+                    counters['skipped_blocks'] += skipped
                 if seq != last_sequence+1:
                     pipeline.reset()
                     effects_processor.reset()
@@ -478,5 +488,6 @@ class Realtime:
                 if com:
                     com.CoUninitialize()
                 del pipeline
+                sys.setswitchinterval(switch_interval)
                 self.stop_event.set()
                 self.notify({'type': 'state', 'state': 'stopped'})

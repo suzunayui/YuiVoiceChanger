@@ -51,6 +51,10 @@ def inspect_model(value):
             raise ValueError('このONNXの特徴抽出モデルには対応していません。')
         return dict(kind='rvc-onnx',path=str(path),name=path.stem,version='v2' if channels==768 else 'v1',
                     rate=rate,f0=bool({'pitch','pitchf','nsff0'}&names),train_required=True)
+    from backend.small_model import SmallModel, is_small_model
+    if is_small_model(path):
+        SmallModel(path)
+        return dict(kind='small',path=str(path),name=path.name,voices=1,train_required=False)
     import torch
     import gzip
     opener=gzip.open if path.name.endswith('.pt.gz') else open
